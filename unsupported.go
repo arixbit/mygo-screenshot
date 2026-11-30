@@ -4,10 +4,10 @@ package screenshot
 
 import "image"
 
-func numDisplays() int                            { return 0 }
-func displayBounds(i int) image.Rectangle         { return image.Rectangle{} }
-func captureDisplay(i int) (*image.RGBA, error)   { return nil, ErrUnsupported }
+func numDisplays() int                                   { return 0 }
+func displayBounds(i int) image.Rectangle                { return image.Rectangle{} }
+func captureDisplay(i int) (*image.RGBA, error)          { return nil, ErrUnsupported }
 func captureRect(r image.Rectangle) (*image.RGBA, error) { return nil, ErrUnsupported }
-func captureWindow(id uintptr) (*image.RGBA, error)     { return nil, ErrUnsupported }
-func permission() bool                            { return false }
-func requestPermission() error                    { return ErrUnsupported }
+func captureWindow(id uintptr) (*image.RGBA, error)      { return nil, ErrUnsupported }
+func permission() bool                                   { return false }
+func requestPermission() error                           { return ErrUnsupported }

@@ -1,3 +1,1 @@
-{
-  "libraries": []
-}
+{"libraries":[{"files":{"darwin-amd64":{"name":"libmyscreenshot.dylib","sha256":"","url":""},"darwin-arm64":{"name":"libmyscreenshot.dylib","sha256":"","url":""}},"name":"myscreenshot","release":"https://github.com/arixbit/mygo-screenshot/releases/download/native"}]}

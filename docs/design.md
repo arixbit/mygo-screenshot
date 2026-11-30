@@ -1,0 +1,74 @@
+# mygo-screenshot 设计文档
+
+## 定位
+
+给 MyGo 应用用的零 cgo 截屏插件：截显示器、截区域、截窗口，返回 `*image.RGBA`。
+MyGo 核心没有截屏能力；Go 圈现成的 kbinani/screenshot 在 macOS 上要 cgo，
+跟 MyGo 的零 cgo 理念冲突。本插件三平台都零 cgo：
+Windows / Linux 纯 Go 直调系统 API；macOS 用预编译原生小库 + purego 运行时加载
+（跟 mygo-player 的 libmpv 一条路）。
+
+## 失败清单（先想清楚什么会坏）
+
+1. macOS 没给屏幕录制权限时，系统不报错，只给一张只有壁纸的图。
+   → 截之前先 `CGPreflightScreenCaptureAccess` 检查，没权限返回 `ErrNoPermission`，绝不给假图。
+2. macOS ad-hoc 签名的应用授权不稳（按代码哈希记，重新编译就失效）。
+   → 这是宿主应用的签名问题，插件只负责如实报错 + 文档写清。
+3. Windows 在安全桌面（UAC 弹窗、锁屏）上 BitBlt 会失败。
+   → 返回带上下文的错误，不给空图。
+4. Windows 进程没声明 DPI 感知时，系统给的是虚拟化坐标，截出来尺寸对不上。
+   → 文档写清：应用要自己声明 Per-Monitor DPI 感知；插件按物理像素截。
+5. Linux 无头环境（没有 X 服务器）连不上。
+   → 返回错误，不 panic。
+6. Wayland 下 portal 弹窗被用户拒绝或超时。
+   → 拒绝映射为 `ErrNoPermission`，超时/其它错误带上下文返回。
+7. 超大区域分配内存可能 panic（image.RGBA 分配失败）。
+   → 先校验尺寸：宽高必须 >0，且单边不超过 32768；分配用 recover 兜底转错误。
+8. 多显示器坐标：macOS 显示器原点在左下、可能有负坐标，拼图偏移算错会错位。
+   → 坐标换算抽成纯函数，单元测试覆盖负坐标、多屏拼接。
+9. macOS 原生小库缺失（没下载/路径不对）。
+   → 返回明确错误（`ErrNativeLibMissing` 包装），不崩。
+10. 截屏不包含鼠标指针（三个平台默认都不带）。
+    → 文档写清；v1 不做指针合成。
+
+## 决策清单
+
+1. 返回类型用标准库 `*image.RGBA`，不自造图片类型；编码 PNG/JPEG 由调用方决定。
+2. 坐标系：虚拟桌面，左上原点，Y 向下，单位是物理像素（跟 Windows / kbinani 一致）。
+   macOS 内部做原点换算，对外统一。
+3. Windows 用 GDI（BitBlt + GetDIBits，带 CAPTUREBLT 截分层窗口），v1 不做 DXGI。
+4. Linux 用 X11（jezek/xgb，纯 Go）+ Xinerama 拿多屏边界；
+   Wayland 走 xdg-desktop-portal（godbus）：只能整屏截，CaptureRect 截完再裁，
+   CaptureWindow 在 Wayland 上返回 ErrUnsupported。
+5. macOS 原生小库用 C 写（CoreGraphics），导出 6 个函数：
+   权限查/申请、显示器数量/边界、截区域、截窗口。
+   GitHub Actions 在 macos runner 上编译 .dylib（arm64 + amd64），
+   发到 `native` release，mygo-plugin.json 声明下载（跟 libmpv 一致）。
+   Go 侧用 purego 加载；库缺失返回 ErrNativeLibMissing。
+6. 权限 API：`Permission() bool`、`RequestPermission() error`。
+   Windows / X11 恒为 true；macOS 走 TCC；Wayland 每次截屏都走 portal 授权，
+   Permission() 返回 true（无法预查），拒绝时截屏返回 ErrNoPermission。
+7. 错误一律 `fmt.Errorf("...: %w", err)` 带上下文，不吞错误。
+8. 所有公开函数并发安全；darwin 的库加载用 sync.Once，其它平台无共享状态。
+9. v1 不做：区域框选 UI（留给应用自己画）、鼠标指针合成、录屏、HDR。
+   已知限制：macOS 混合缩放多屏（Retina + 非 Retina 混搭）时，
+   显示器像素原点按各自缩放换算，可能有偏移；单屏和同缩放多屏精确。
+10. 测试策略：坐标换算和尺寸校验写单元测试（全平台跑）；
+    Linux X11 写集成测试，在 Xvfb 下真截一张图验证尺寸和像素；
+    Windows / macOS 靠 CI 编译 + vet，运行时验证标注未验证，由使用者真机确认。
+
+## API
+
+```go
+func NumDisplays() int
+func DisplayBounds(i int) image.Rectangle
+func CaptureDisplay(i int) (*image.RGBA, error)
+func CaptureRect(r image.Rectangle) (*image.RGBA, error)
+func CaptureWindow(id uintptr) (*image.RGBA, error)
+func Permission() bool
+func RequestPermission() error
+
+var ErrNoPermission
+var ErrUnsupported
+var ErrNativeLibMissing // darwin only path
+```

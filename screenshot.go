@@ -1,10 +1,13 @@
 // Package screenshot captures the screen for MyGo apps: a display, a region,
 // or a window, returned as an image.RGBA.
 //
-// On macOS, capture needs the Screen Recording permission; check with
-// Permission and ask with RequestPermission. Capture calls return
-// ErrNoPermission when the permission is missing instead of a wallpaper-only
-// image.
+// Coordinates are in the virtual desktop space: origin at the top-left of
+// the primary display, Y growing downward, in physical pixels. On macOS,
+// capture needs the Screen Recording permission; check with Permission and
+// ask with RequestPermission. Capture calls return ErrNoPermission when the
+// permission is missing instead of a wallpaper-only image.
+//
+// The mouse cursor is not included in captures.
 package screenshot
 
 import (
@@ -16,30 +19,41 @@ import (
 // permission (macOS Screen Recording, or a denied Wayland portal request).
 var ErrNoPermission = errors.New("screenshot: screen capture permission not granted")
 
-// ErrUnsupported reports that this platform has no capture implementation.
-var ErrUnsupported = errors.New("screenshot: unsupported platform")
+// ErrUnsupported reports that this platform has no capture implementation,
+// or that the requested capture kind is not available on it (for example,
+// window capture on Wayland).
+var ErrUnsupported = errors.New("screenshot: unsupported on this platform")
+
+// ErrNativeLibMissing reports that the precompiled native helper library
+// (macOS) could not be found or loaded.
+var ErrNativeLibMissing = errors.New("screenshot: native helper library missing")
 
 // NumDisplays returns the number of active displays.
 func NumDisplays() int { return numDisplays() }
 
-// DisplayBounds returns the bounds of display i in the virtual desktop
-// coordinate space (origin at the top-left of the primary display).
+// DisplayBounds returns the bounds of display i in virtual desktop
+// coordinates. It returns an empty rectangle for an out-of-range index.
 func DisplayBounds(i int) image.Rectangle { return displayBounds(i) }
 
 // CaptureDisplay captures display i.
 func CaptureDisplay(i int) (*image.RGBA, error) { return captureDisplay(i) }
 
 // CaptureRect captures a rectangle in virtual desktop coordinates.
+// The rectangle must have positive width and height.
 func CaptureRect(r image.Rectangle) (*image.RGBA, error) { return captureRect(r) }
 
-// CaptureWindow captures a single window by its platform window id.
+// CaptureWindow captures a single window by its platform window id
+// (HWND on Windows, CGWindowID on macOS, X window id on X11).
+// Not available on Wayland.
 func CaptureWindow(id uintptr) (*image.RGBA, error) { return captureWindow(id) }
 
 // Permission reports whether screen capture is currently allowed.
-// Platforms that need no permission always return true.
+// Platforms that need no permission always return true. On Wayland it
+// always returns true because consent is asked per capture by the portal.
 func Permission() bool { return permission() }
 
 // RequestPermission asks the OS for screen capture permission where that is
 // possible. On macOS this shows the one-time system prompt; after a denial
-// the user must enable it in System Settings.
+// the user must enable it in System Settings. On platforms without a
+// permission concept it is a no-op.
 func RequestPermission() error { return requestPermission() }
