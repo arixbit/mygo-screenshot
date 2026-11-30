@@ -23,11 +23,13 @@ jobs:
       - uses: actions/checkout@v4
       - name: Build universal dylib
         run: |
-          clang -dynamiclib -O2 -Wall -Wextra \
+          clang -dynamiclib -O2 -Wall -Wextra -fobjc-arc \
+            -mmacosx-version-min=13.0 \
             -arch arm64 -arch x86_64 \
             -framework CoreGraphics -framework CoreFoundation \
+            -framework Foundation -framework ScreenCaptureKit \
             -install_name @rpath/libmyscreenshot.dylib \
-            -o libmyscreenshot.dylib native/macos/screenshot.c
+            -o libmyscreenshot.dylib native/macos/screenshot.m
           file libmyscreenshot.dylib
           SHA=$(shasum -a 256 libmyscreenshot.dylib | cut -c1-12)
           mv libmyscreenshot.dylib "libmyscreenshot-darwin-universal-${SHA}.dylib"
