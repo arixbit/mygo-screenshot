@@ -23,19 +23,25 @@ import (
 // reset that happens when the last client disconnects.
 
 var (
-	x11Once sync.Once
-	x11C    *xgb.Conn
-	x11Err  error
+	x11Mu sync.Mutex
+	x11C  *xgb.Conn
 )
 
+// x11Conn returns the shared X connection, dialing on first use. A
+// failed dial is not cached: the next call retries, so a server that
+// starts after this process still works.
 func x11Conn() (*xgb.Conn, error) {
-	x11Once.Do(func() {
-		x11C, x11Err = xgb.NewConn()
-		if x11Err != nil {
-			x11Err = fmt.Errorf("screenshot: connect to X server: %w", x11Err)
-		}
-	})
-	return x11C, x11Err
+	x11Mu.Lock()
+	defer x11Mu.Unlock()
+	if x11C != nil {
+		return x11C, nil
+	}
+	c, err := xgb.NewConn()
+	if err != nil {
+		return nil, fmt.Errorf("screenshot: connect to X server: %w", err)
+	}
+	x11C = c
+	return c, nil
 }
 
 func useWayland() bool {
@@ -60,9 +66,16 @@ func rootWindow(c *xgb.Conn) xproto.Window {
 	return xproto.Setup(c).DefaultScreen(c).Root
 }
 
+var (
+	xineramaOnce sync.Once
+	xineramaOK   bool
+)
+
 func x11Displays(c *xgb.Conn) []image.Rectangle {
 	// Xinerama gives per-monitor rectangles; fall back to the root size.
-	if err := xinerama.Init(c); err == nil {
+	// Extension init runs once for the shared connection.
+	xineramaOnce.Do(func() { xineramaOK = xinerama.Init(c) == nil })
+	if xineramaOK {
 		reply, err := xinerama.QueryScreens(c).Reply()
 		if err == nil && len(reply.ScreenInfo) > 0 {
 			rects := make([]image.Rectangle, 0, len(reply.ScreenInfo))
@@ -138,7 +151,19 @@ func captureRect(r image.Rectangle) (*image.RGBA, error) {
 	if err != nil {
 		return nil, err
 	}
-	return x11Capture(c, xproto.Drawable(rootWindow(c)), r)
+	// GetImage outside the root window fails with BadMatch, so clip to
+	// the root bounds and pad the rest with transparent black.
+	screen := xproto.Setup(c).DefaultScreen(c)
+	rootBounds := image.Rect(0, 0, int(screen.WidthInPixels), int(screen.HeightInPixels))
+	clipped := intersect(r, rootBounds)
+	if clipped.Empty() {
+		return nil, fmt.Errorf("screenshot: rectangle %v outside the screen %v", r, rootBounds)
+	}
+	img, err := x11Capture(c, xproto.Drawable(rootWindow(c)), clipped)
+	if err != nil {
+		return nil, err
+	}
+	return padToRect(img, clipped, r)
 }
 
 func captureWindow(id uintptr) (*image.RGBA, error) {
@@ -162,15 +187,39 @@ func captureWindow(id uintptr) (*image.RGBA, error) {
 }
 
 // x11Capture reads pixels from drawable d at rectangle r (drawable-local
-// coordinates) using GetImage with ZPixmap.
+// coordinates) using GetImage with ZPixmap. Large images are fetched in
+// row bands so no single reply is huge.
 func x11Capture(c *xgb.Conn, d xproto.Drawable, r image.Rectangle) (*image.RGBA, error) {
-	reply, err := xproto.GetImage(c, xproto.ImageFormatZPixmap, d,
-		int16(r.Min.X), int16(r.Min.Y), uint16(r.Dx()), uint16(r.Dy()), 0xFFFFFFFF).Reply()
-	if err != nil {
-		return nil, fmt.Errorf("screenshot: GetImage: %w", err)
-	}
+	w, h := r.Dx(), r.Dy()
 	msbFirst := xproto.Setup(c).ImageByteOrder == 1 // 1 = MSBFirst
-	return decodeXImage(reply.Data, r.Dx(), r.Dy(), int(reply.Depth), msbFirst)
+
+	const maxBandBytes = 4 << 20 // 4 MiB per GetImage reply
+	rowsPerBand := maxBandBytes / (w * 4)
+	if rowsPerBand < 1 {
+		rowsPerBand = 1
+	}
+
+	img, err := newRGBA(w, h)
+	if err != nil {
+		return nil, err
+	}
+	for y0 := 0; y0 < h; y0 += rowsPerBand {
+		bandH := rowsPerBand
+		if y0+bandH > h {
+			bandH = h - y0
+		}
+		reply, err := xproto.GetImage(c, xproto.ImageFormatZPixmap, d,
+			int16(r.Min.X), int16(r.Min.Y+y0), uint16(w), uint16(bandH), 0xFFFFFFFF).Reply()
+		if err != nil {
+			return nil, fmt.Errorf("screenshot: GetImage: %w", err)
+		}
+		band, err := decodeXImage(reply.Data, w, bandH, int(reply.Depth), msbFirst)
+		if err != nil {
+			return nil, err
+		}
+		copy(img.Pix[y0*img.Stride:], band.Pix)
+	}
+	return img, nil
 }
 
 // decodeXImage converts raw X11 ZPixmap data to RGBA. It handles the
@@ -203,25 +252,6 @@ func decodeXImage(data []byte, w, h, depth int, msbFirst bool) (*image.RGBA, err
 		}
 	}
 	return img, nil
-}
-
-// cropRGBA returns the sub-image of img at r (virtual desktop coords ==
-// image coords for a full-screen portal capture).
-func cropRGBA(img *image.RGBA, r image.Rectangle) (*image.RGBA, error) {
-	inter := intersect(r, img.Bounds())
-	if inter.Empty() {
-		return nil, fmt.Errorf("screenshot: rectangle %v outside captured screen %v", r, img.Bounds())
-	}
-	out, err := newRGBA(inter.Dx(), inter.Dy())
-	if err != nil {
-		return nil, err
-	}
-	for y := 0; y < inter.Dy(); y++ {
-		srcOff := img.PixOffset(inter.Min.X, inter.Min.Y+y)
-		dstOff := out.PixOffset(0, y)
-		copy(out.Pix[dstOff:dstOff+inter.Dx()*4], img.Pix[srcOff:srcOff+inter.Dx()*4])
-	}
-	return out, nil
 }
 
 func permission() bool { return true }

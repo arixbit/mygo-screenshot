@@ -37,7 +37,8 @@ func portalCapture() (*image.RGBA, error) {
 
 	obj := conn.Object("org.freedesktop.portal.Desktop", "/org/freedesktop/portal/desktop")
 	options := map[string]dbus.Variant{
-		"interactive": dbus.MakeVariant(false),
+		"interactive":  dbus.MakeVariant(false),
+		"handle_token": dbus.MakeVariant("mygo_screenshot"),
 	}
 	var requestPath dbus.ObjectPath
 	call := obj.Call("org.freedesktop.portal.Screenshot.Screenshot", 0, "", options)

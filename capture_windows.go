@@ -119,12 +119,37 @@ func captureRect(r image.Rectangle) (*image.RGBA, error) {
 	if err := validateRect(r); err != nil {
 		return nil, err
 	}
+	// Clip to the virtual screen; BitBlt outside it yields garbage.
+	vs := virtualScreen()
+	clipped := intersect(r, vs)
+	if clipped.Empty() {
+		return nil, fmt.Errorf("screenshot: rectangle %v outside the virtual screen %v", r, vs)
+	}
 	screenDC, _, errno := procGetDC.Call(0)
 	if screenDC == 0 {
 		return nil, fmt.Errorf("screenshot: GetDC failed: %w", errno)
 	}
 	defer procReleaseDC.Call(0, screenDC)
-	return blitToRGBA(screenDC, r.Min.X, r.Min.Y, r.Dx(), r.Dy())
+	img, err := withBitmap(screenDC, clipped.Dx(), clipped.Dy(), func(memDC uintptr) error {
+		r, _, errno := procBitBlt.Call(memDC, 0, 0, uintptr(clipped.Dx()), uintptr(clipped.Dy()), screenDC,
+			uintptr(int32(clipped.Min.X)), uintptr(int32(clipped.Min.Y)), srccopy|captureblt)
+		if r == 0 {
+			return fmt.Errorf("screenshot: BitBlt failed: %w", errno)
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return padToRect(img, clipped, r)
+}
+
+func virtualScreen() image.Rectangle {
+	x, _, _ := procGetSystemMetrics.Call(smXVirtualScreen)
+	y, _, _ := procGetSystemMetrics.Call(smYVirtualScreen)
+	w, _, _ := procGetSystemMetrics.Call(smCXVirtualScreen)
+	h, _, _ := procGetSystemMetrics.Call(smCYVirtualScreen)
+	return image.Rect(int(int32(x)), int(int32(y)), int(int32(x))+int(int32(w)), int(int32(y))+int(int32(h)))
 }
 
 func captureWindow(id uintptr) (*image.RGBA, error) {
@@ -148,6 +173,18 @@ func captureWindow(id uintptr) (*image.RGBA, error) {
 	}
 	defer procReleaseDC.Call(0, screenDC)
 
+	return withBitmap(screenDC, w, h, func(memDC uintptr) error {
+		r, _, errno := procPrintWindow.Call(id, memDC, pwRenderFullContent)
+		if r == 0 {
+			return fmt.Errorf("screenshot: PrintWindow failed: %w", errno)
+		}
+		return nil
+	})
+}
+
+// withBitmap creates a compatible DC and bitmap of w x h, runs draw into
+// it, then reads the pixels back as RGBA. All GDI objects are released.
+func withBitmap(screenDC uintptr, w, h int, draw func(memDC uintptr) error) (*image.RGBA, error) {
 	memDC, _, errno := procCreateCompatibleDC.Call(screenDC)
 	if memDC == 0 {
 		return nil, fmt.Errorf("screenshot: CreateCompatibleDC failed: %w", errno)
@@ -163,34 +200,8 @@ func captureWindow(id uintptr) (*image.RGBA, error) {
 	old, _, _ := procSelectObject.Call(memDC, bmp)
 	defer procSelectObject.Call(memDC, old)
 
-	r, _, errno = procPrintWindow.Call(id, memDC, pwRenderFullContent)
-	if r == 0 {
-		return nil, fmt.Errorf("screenshot: PrintWindow failed: %w", errno)
-	}
-	return dibToRGBA(memDC, bmp, w, h)
-}
-
-// blitToRGBA copies a screen region from srcDC into a new RGBA image.
-func blitToRGBA(srcDC uintptr, x, y, w, h int) (*image.RGBA, error) {
-	memDC, _, errno := procCreateCompatibleDC.Call(srcDC)
-	if memDC == 0 {
-		return nil, fmt.Errorf("screenshot: CreateCompatibleDC failed: %w", errno)
-	}
-	defer procDeleteDC.Call(memDC)
-
-	bmp, _, errno := procCreateCompatibleBitmap.Call(srcDC, uintptr(w), uintptr(h))
-	if bmp == 0 {
-		return nil, fmt.Errorf("screenshot: CreateCompatibleBitmap failed: %w", errno)
-	}
-	defer procDeleteObject.Call(bmp)
-
-	old, _, _ := procSelectObject.Call(memDC, bmp)
-	defer procSelectObject.Call(memDC, old)
-
-	r, _, errno := procBitBlt.Call(memDC, 0, 0, uintptr(w), uintptr(h), srcDC,
-		uintptr(int32(x)), uintptr(int32(y)), srccopy|captureblt)
-	if r == 0 {
-		return nil, fmt.Errorf("screenshot: BitBlt failed: %w", errno)
+	if err := draw(memDC); err != nil {
+		return nil, err
 	}
 	return dibToRGBA(memDC, bmp, w, h)
 }
@@ -215,12 +226,11 @@ func dibToRGBA(dc, bmp uintptr, w, h int) (*image.RGBA, error) {
 	if r == 0 {
 		return nil, fmt.Errorf("screenshot: GetDIBits failed: %w", errno)
 	}
-	// Windows gives BGRA; swap R and B in place.
-	pix := img.Pix
-	for i := 0; i+3 < len(pix); i += 4 {
-		pix[i], pix[i+2] = pix[i+2], pix[i]
-		pix[i+3] = 0xFF
+	if int(r) != h {
+		return nil, fmt.Errorf("screenshot: GetDIBits copied %d of %d scan lines", r, h)
 	}
+	// Windows gives BGRA; swap R and B in place.
+	swapRB(img.Pix)
 	return img, nil
 }
 

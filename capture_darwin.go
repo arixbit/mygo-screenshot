@@ -55,6 +55,17 @@ func loadLib() (*nativeLib, error) {
 			libErr = fmt.Errorf("%w: dlopen %s: %v", ErrNativeLibMissing, path, err)
 			return
 		}
+		// RegisterLibFunc panics on a missing symbol; check first so a
+		// stale or wrong library yields an error instead of a crash.
+		for _, sym := range []string{
+			"ms_permission", "ms_request_permission", "ms_num_displays",
+			"ms_display_info", "ms_capture_display", "ms_capture_window", "ms_free",
+		} {
+			if _, err := purego.Dlsym(handle, sym); err != nil {
+				libErr = fmt.Errorf("%w: %s lacks symbol %s: %v", ErrNativeLibMissing, path, sym, err)
+				return
+			}
+		}
 		l := &nativeLib{}
 		purego.RegisterLibFunc(&l.permission, handle, "ms_permission")
 		purego.RegisterLibFunc(&l.requestPermission, handle, "ms_request_permission")
@@ -136,6 +147,9 @@ func displayBounds(i int) image.Rectangle {
 }
 
 func captureDisplay(i int) (*image.RGBA, error) {
+	if _, err := loadLib(); err != nil {
+		return nil, err
+	}
 	if !permission() {
 		return nil, ErrNoPermission
 	}
@@ -160,6 +174,9 @@ func captureRect(r image.Rectangle) (*image.RGBA, error) {
 	if err := validateRect(r); err != nil {
 		return nil, err
 	}
+	if _, err := loadLib(); err != nil {
+		return nil, err
+	}
 	if !permission() {
 		return nil, ErrNoPermission
 	}
@@ -171,12 +188,12 @@ func captureRect(r image.Rectangle) (*image.RGBA, error) {
 }
 
 func captureWindow(id uintptr) (*image.RGBA, error) {
-	if !permission() {
-		return nil, ErrNoPermission
-	}
 	l, err := loadLib()
 	if err != nil {
 		return nil, err
+	}
+	if !permission() {
+		return nil, ErrNoPermission
 	}
 	var buf *byte
 	var w, h, stride int32
@@ -200,15 +217,7 @@ func bgraToRGBA(buf *byte, w, h, stride int) (*image.RGBA, error) {
 		return nil, err
 	}
 	src := unsafe.Slice(buf, stride*h)
-	for y := 0; y < h; y++ {
-		srow := src[y*stride : y*stride+w*4]
-		drow := img.Pix[y*img.Stride : y*img.Stride+w*4]
-		for x := 0; x < w; x++ {
-			s := srow[x*4:]
-			d := drow[x*4:]
-			d[0], d[1], d[2], d[3] = s[2], s[1], s[0], 0xFF
-		}
-	}
+	copyBGRA(img, src, stride)
 	return img, nil
 }
 
