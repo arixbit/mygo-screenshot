@@ -1,9 +1,9 @@
 name: Native macOS library
 
-# Builds libmyscreenshot.dylib for arm64 and amd64 and uploads both to the
-# "native" release with sha256-suffixed file names (same pattern as
-# mygo-player's libmpv). After a run, copy the printed hashes into
-# mygo-plugin.json.
+# Builds libmyscreenshot.dylib as a universal binary (arm64 + x86_64) on
+# one Apple Silicon runner and uploads it to the "native" release with a
+# sha256-suffixed file name (same pattern as mygo-player's libmpv).
+# After a run, copy the printed hash into mygo-plugin.json.
 
 on:
   workflow_dispatch:
@@ -18,27 +18,21 @@ permissions:
 
 jobs:
   build:
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - runner: macos-14
-            arch: arm64
-          - runner: macos-13
-            arch: amd64
-    runs-on: ${{ matrix.runner }}
+    runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Build dylib
+      - name: Build universal dylib
         run: |
           clang -dynamiclib -O2 -Wall -Wextra \
+            -arch arm64 -arch x86_64 \
             -framework CoreGraphics -framework CoreFoundation \
             -install_name @rpath/libmyscreenshot.dylib \
             -o libmyscreenshot.dylib native/macos/screenshot.c
+          file libmyscreenshot.dylib
           SHA=$(shasum -a 256 libmyscreenshot.dylib | cut -c1-12)
-          mv libmyscreenshot.dylib "libmyscreenshot-darwin-${{ matrix.arch }}-${SHA}.dylib"
-          echo "FILE=libmyscreenshot-darwin-${{ matrix.arch }}-${SHA}.dylib" >> "$GITHUB_ENV"
-          shasum -a 256 "libmyscreenshot-darwin-${{ matrix.arch }}-${SHA}.dylib" >> "$GITHUB_STEP_SUMMARY"
+          mv libmyscreenshot.dylib "libmyscreenshot-darwin-universal-${SHA}.dylib"
+          echo "FILE=libmyscreenshot-darwin-universal-${SHA}.dylib" >> "$GITHUB_ENV"
+          shasum -a 256 "libmyscreenshot-darwin-universal-${SHA}.dylib" >> "$GITHUB_STEP_SUMMARY"
       - name: Upload to native release
         env:
           GH_TOKEN: ${{ github.token }}
