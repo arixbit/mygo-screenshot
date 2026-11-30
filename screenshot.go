@@ -28,7 +28,9 @@ var ErrUnsupported = errors.New("screenshot: unsupported on this platform")
 // (macOS) could not be found or loaded.
 var ErrNativeLibMissing = errors.New("screenshot: native helper library missing")
 
-// NumDisplays returns the number of active displays.
+// NumDisplays returns the number of active displays. It returns 0 when
+// the display list cannot be determined (for example, the native helper
+// library is missing on macOS, or no X server is reachable on Linux).
 func NumDisplays() int { return numDisplays() }
 
 // DisplayBounds returns the bounds of display i in virtual desktop
@@ -44,7 +46,9 @@ func CaptureRect(r image.Rectangle) (*image.RGBA, error) { return captureRect(r)
 
 // CaptureWindow captures a single window by its platform window id
 // (HWND on Windows, CGWindowID on macOS, X window id on X11).
-// Not available on Wayland.
+// Not available on Wayland. On X11, parts of the window that are
+// obscured by other windows may be undefined; on Windows, some
+// hardware-accelerated windows may capture as black.
 func CaptureWindow(id uintptr) (*image.RGBA, error) { return captureWindow(id) }
 
 // Permission reports whether screen capture is currently allowed.

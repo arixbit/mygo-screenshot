@@ -209,7 +209,7 @@ func bgraToRGBA(buf *byte, w, h, stride int) (*image.RGBA, error) {
 	if buf == nil || w <= 0 || h <= 0 {
 		return nil, fmt.Errorf("screenshot: native capture returned empty image (%dx%d)", w, h)
 	}
-	if w > maxSide || h > maxSide || stride < w*4 {
+	if w > maxSide || h > maxSide || stride < w*4 || stride > w*4+(1<<20) {
 		return nil, fmt.Errorf("screenshot: native capture returned implausible image (%dx%d, stride %d)", w, h, stride)
 	}
 	img, err := newRGBA(w, h)

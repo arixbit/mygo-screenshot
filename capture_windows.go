@@ -86,11 +86,7 @@ func displayRects() []image.Rectangle {
 	r, _, _ := procEnumDisplayMonitors.Call(0, 0, enumCB, 0)
 	if r == 0 || len(enumRects) == 0 {
 		// Fall back to the virtual screen as a single display.
-		x, _, _ := procGetSystemMetrics.Call(smXVirtualScreen)
-		y, _, _ := procGetSystemMetrics.Call(smYVirtualScreen)
-		w, _, _ := procGetSystemMetrics.Call(smCXVirtualScreen)
-		h, _, _ := procGetSystemMetrics.Call(smCYVirtualScreen)
-		return []image.Rectangle{image.Rect(int(int32(x)), int(int32(y)), int(int32(x))+int(int32(w)), int(int32(y))+int(int32(h)))}
+		return []image.Rectangle{virtualScreen()}
 	}
 	out := make([]image.Rectangle, len(enumRects))
 	copy(out, enumRects)

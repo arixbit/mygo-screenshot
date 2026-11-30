@@ -217,7 +217,9 @@ func x11Capture(c *xgb.Conn, d xproto.Drawable, r image.Rectangle) (*image.RGBA,
 		if err != nil {
 			return nil, err
 		}
-		copy(img.Pix[y0*img.Stride:], band.Pix)
+		for y := 0; y < bandH; y++ {
+			copy(img.Pix[(y0+y)*img.Stride:(y0+y)*img.Stride+w*4], band.Pix[y*band.Stride:y*band.Stride+w*4])
+		}
 	}
 	return img, nil
 }

@@ -21,9 +21,10 @@ Implemented on all three platforms; see `docs/design.md` for the design
 - macOS: precompiled native helper (`libmyscreenshot.dylib`, built from
   `native/macos/screenshot.m` by CI) loaded with purego — zero cgo on the
   Go side. macOS 14+ captures via ScreenCaptureKit; macOS 13 falls back
-  to the legacy CoreGraphics calls. Verified: Go side cross-compiles and
-  vets clean; the native library build and runtime are not yet verified
-  on a real Mac.
+  to the legacy CoreGraphics calls. Verified: the universal dylib builds
+  in CI and is published in the `native` release; Go side cross-compiles
+  and vets clean; end-to-end capture and the permission flow verified on
+  a real 4-display Mac (2026-11-30).
 
 Coordinates are virtual-desktop pixels (top-left origin, Y down). The
 mouse cursor is not included. On Windows, declare Per-Monitor DPI
@@ -39,6 +40,18 @@ img, err := screenshot.CaptureWindow(windowID)
 ok := screenshot.Permission()
 err := screenshot.RequestPermission()
 ```
+
+## Known limitations
+
+- The mouse cursor is never included.
+- `CaptureWindow` is not available on Wayland; on X11, obscured parts
+  of a window may be undefined; on Windows, some hardware-accelerated
+  windows may capture as black.
+- On macOS with mixed-scale displays (Retina + non-Retina), stitched
+  multi-display captures may be offset; single-display and uniform-scale
+  setups are exact.
+- On macOS, `CaptureRect` captures each intersecting display in full
+  and crops, so small regions of a large display cost a full capture.
 
 ## Permissions
 

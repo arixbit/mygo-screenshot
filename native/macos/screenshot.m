@@ -167,14 +167,13 @@ static int capture_window_sck(uint32_t windowID, uint8_t** out, int* w, int* h, 
     for (SCWindow* window in content.windows) {
         if (window.windowID == windowID) {
             SCContentFilter* filter = [[SCContentFilter alloc] initWithDesktopIndependentWindow:window];
-            CGFloat scale = 2.0;
-            if (@available(macOS 14.0, *)) {
-                scale = filter.pointPixelScale;
+            CGFloat scale = filter.pointPixelScale;
+            size_t width = (size_t)(window.frame.size.width * scale);
+            size_t height = (size_t)(window.frame.size.height * scale);
+            if (width == 0 || height == 0) {
+                return -1;
             }
-            return sck_capture(filter,
-                               (size_t)(window.frame.size.width * scale),
-                               (size_t)(window.frame.size.height * scale),
-                               out, w, h, stride);
+            return sck_capture(filter, width, height, out, w, h, stride);
         }
     }
     return -1;

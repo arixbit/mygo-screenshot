@@ -1,0 +1,7 @@
+.DS_Store
+*.dylib
+*.so
+*.dll
+/capture
+/examples/capture/capture
+screenshot.png
