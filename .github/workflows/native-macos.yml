@@ -1,0 +1,47 @@
+name: Native macOS library
+
+# Builds libmyscreenshot.dylib for arm64 and amd64 and uploads both to the
+# "native" release with sha256-suffixed file names (same pattern as
+# mygo-player's libmpv). After a run, copy the printed hashes into
+# mygo-plugin.json.
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'native/macos/**'
+      - '.github/workflows/native-macos.yml'
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-14
+            arch: arm64
+          - runner: macos-13
+            arch: amd64
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build dylib
+        run: |
+          clang -dynamiclib -O2 -Wall -Wextra \
+            -framework CoreGraphics -framework CoreFoundation \
+            -install_name @rpath/libmyscreenshot.dylib \
+            -o libmyscreenshot.dylib native/macos/screenshot.c
+          SHA=$(shasum -a 256 libmyscreenshot.dylib | cut -c1-12)
+          mv libmyscreenshot.dylib "libmyscreenshot-darwin-${{ matrix.arch }}-${SHA}.dylib"
+          echo "FILE=libmyscreenshot-darwin-${{ matrix.arch }}-${SHA}.dylib" >> "$GITHUB_ENV"
+          shasum -a 256 "libmyscreenshot-darwin-${{ matrix.arch }}-${SHA}.dylib" >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload to native release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create native --title "Native libraries" --notes "Precompiled native helper libraries." 2>/dev/null || true
+          gh release upload native "$FILE" --clobber
