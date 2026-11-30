@@ -40,9 +40,12 @@ Windows / Linux 纯 Go 直调系统 API；macOS 用预编译原生小库 + pureg
 4. Linux 用 X11（jezek/xgb，纯 Go）+ Xinerama 拿多屏边界；
    Wayland 走 xdg-desktop-portal（godbus）：只能整屏截，CaptureRect 截完再裁，
    CaptureWindow 在 Wayland 上返回 ErrUnsupported。
-5. macOS 原生小库用 C 写（CoreGraphics），导出 6 个函数：
+5. macOS 原生小库用 Objective-C 写（`native/macos/screenshot.m`），导出 6 个函数：
    权限查/申请、显示器数量/边界、截区域、截窗口。
-   GitHub Actions 在 macos runner 上编译 .dylib（arm64 + amd64），
+   截屏路径：macOS 14+ 走 ScreenCaptureKit（SCScreenshotManager，信号量转同步）；
+   macOS 13 走旧 CoreGraphics 接口（部署目标 13.0 编译，旧接口在 15 SDK 已被
+   标记 obsolete，部署目标 ≥15 会编译失败）。
+   GitHub Actions 在 macos runner 上编译通用 .dylib（arm64 + x86_64），
    发到 `native` release，mygo-plugin.json 声明下载（跟 libmpv 一致）。
    Go 侧用 purego 加载；库缺失返回 ErrNativeLibMissing。
 6. 权限 API：`Permission() bool`、`RequestPermission() error`。

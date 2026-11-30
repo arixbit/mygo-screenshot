@@ -19,9 +19,11 @@ Implemented on all three platforms; see `docs/design.md` for the design
   checked). Wayland portal path is implemented but not yet verified on a
   real Wayland session.
 - macOS: precompiled native helper (`libmyscreenshot.dylib`, built from
-  `native/macos/screenshot.c` by CI) loaded with purego — zero cgo on the
-  Go side. Verified: Go side cross-compiles and vets clean; the native
-  library build and runtime are not yet verified on a real Mac.
+  `native/macos/screenshot.m` by CI) loaded with purego — zero cgo on the
+  Go side. macOS 14+ captures via ScreenCaptureKit; macOS 13 falls back
+  to the legacy CoreGraphics calls. Verified: Go side cross-compiles and
+  vets clean; the native library build and runtime are not yet verified
+  on a real Mac.
 
 Coordinates are virtual-desktop pixels (top-left origin, Y down). The
 mouse cursor is not included. On Windows, declare Per-Monitor DPI

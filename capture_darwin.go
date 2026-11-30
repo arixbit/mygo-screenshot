@@ -13,7 +13,7 @@ import (
 )
 
 // macOS capture goes through a small precompiled native helper library
-// (libmyscreenshot.dylib, built from native/macos/screenshot.c) loaded at
+// (libmyscreenshot.dylib, built from native/macos/screenshot.m) loaded at
 // runtime with purego, keeping the Go build cgo-free — the same pattern
 // as mygo-player's libmpv.
 //
