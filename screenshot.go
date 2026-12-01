@@ -24,13 +24,9 @@ var ErrNoPermission = errors.New("screenshot: screen capture permission not gran
 // window capture on Wayland).
 var ErrUnsupported = errors.New("screenshot: unsupported on this platform")
 
-// ErrNativeLibMissing reports that the precompiled native helper library
-// (macOS) could not be found or loaded.
-var ErrNativeLibMissing = errors.New("screenshot: native helper library missing")
-
 // NumDisplays returns the number of active displays. It returns 0 when
-// the display list cannot be determined (for example, the native helper
-// library is missing on macOS, or no X server is reachable on Linux).
+// the display list cannot be determined (for example, no X server is
+// reachable on Linux).
 func NumDisplays() int { return numDisplays() }
 
 // DisplayBounds returns the bounds of display i in virtual desktop

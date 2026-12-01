@@ -18,13 +18,14 @@ Implemented on all three platforms; see `docs/design.md` for the design
   Verified: X11 capture runs end-to-end under Xvfb (size and pixels
   checked). Wayland portal path is implemented but not yet verified on a
   real Wayland session.
-- macOS: precompiled native helper (`libmyscreenshot.dylib`, built from
-  `native/macos/screenshot.m` by CI) loaded with purego — zero cgo on the
-  Go side. macOS 14+ captures via ScreenCaptureKit; macOS 13 falls back
-  to the legacy CoreGraphics calls. Verified: the universal dylib builds
-  in CI and is published in the `native` release; Go side cross-compiles
-  and vets clean; end-to-end capture and the permission flow verified on
-  a real 4-display Mac (2026-11-30).
+- macOS: pure Go — CoreGraphics via purego, ScreenCaptureKit via the
+  Objective-C runtime (purego/objc blocks). No prebuilt native library.
+  macOS 14+ captures via ScreenCaptureKit; macOS 13 falls back to the
+  legacy CoreGraphics calls. Pixels are converted to sRGB. Verified:
+  cross-compiles (amd64 + arm64) and vets clean; end-to-end capture and
+  the permission flow were verified on a real 4-display Mac
+  (2026-11-30) with the previous helper-based build — re-verification of
+  this pure-Go build is pending.
 
 Coordinates are virtual-desktop pixels (top-left origin, Y down). The
 mouse cursor is not included. On Windows, declare Per-Monitor DPI
@@ -40,6 +41,19 @@ img, err := screenshot.CaptureWindow(windowID)
 ok := screenshot.Permission()
 err := screenshot.RequestPermission()
 ```
+
+MyGo-native variants take MyGo's own types — a `mygo.Display` from
+`mygo.Screen.Displays()`, or one of your app's windows:
+
+```go
+img, err := screenshot.CaptureDisplayMygo(mygo.Screen.PrimaryDisplay())
+img, err := screenshot.CaptureWindowMygo(win)
+```
+
+**Threading**: capture calls block (up to ~15 s on macOS, ~60 s on the
+Wayland portal). MyGo runs bound methods and handlers on the main
+thread, so call capture functions from a goroutine, not from a handler
+directly.
 
 ## Known limitations
 

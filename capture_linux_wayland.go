@@ -9,10 +9,19 @@ import (
 	"image/png"
 	"net/url"
 	"os"
+	"sync/atomic"
 	"time"
 
 	"github.com/godbus/dbus/v5"
 )
+
+// portalTokenSeq makes each portal request's handle_token unique, so
+// concurrent captures do not share one request path.
+var portalTokenSeq atomic.Uint64
+
+func portalToken() string {
+	return fmt.Sprintf("mygo_screenshot_%d_%d", os.Getpid(), portalTokenSeq.Add(1))
+}
 
 // portalCapture captures the whole screen through xdg-desktop-portal.
 // The portal asks the user for consent and returns a file URI to a PNG.
@@ -38,7 +47,7 @@ func portalCapture() (*image.RGBA, error) {
 	obj := conn.Object("org.freedesktop.portal.Desktop", "/org/freedesktop/portal/desktop")
 	options := map[string]dbus.Variant{
 		"interactive":  dbus.MakeVariant(false),
-		"handle_token": dbus.MakeVariant("mygo_screenshot"),
+		"handle_token": dbus.MakeVariant(portalToken()),
 	}
 	var requestPath dbus.ObjectPath
 	call := obj.Call("org.freedesktop.portal.Screenshot.Screenshot", 0, "", options)
