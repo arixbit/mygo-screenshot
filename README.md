@@ -23,9 +23,8 @@ Implemented on all three platforms; see `docs/design.md` for the design
   macOS 14+ captures via ScreenCaptureKit; macOS 13 falls back to the
   legacy CoreGraphics calls. Pixels are converted to sRGB. Verified:
   cross-compiles (amd64 + arm64) and vets clean; end-to-end capture and
-  the permission flow were verified on a real 4-display Mac
-  (2026-11-30) with the previous helper-based build — re-verification of
-  this pure-Go build is pending.
+  the permission flow verified on a real 4-display Mac (2026-12-01,
+  pure-Go build; earlier helper-based build verified 2026-11-30).
 
 Coordinates are virtual-desktop pixels (top-left origin, Y down). The
 mouse cursor is not included. On Windows, declare Per-Monitor DPI
