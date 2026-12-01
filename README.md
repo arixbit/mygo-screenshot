@@ -21,10 +21,12 @@ Implemented on all three platforms; see `docs/design.md` for the design
 - macOS: pure Go — CoreGraphics via purego, ScreenCaptureKit via the
   Objective-C runtime (purego/objc blocks). No prebuilt native library.
   macOS 14+ captures via ScreenCaptureKit; macOS 13 falls back to the
-  legacy CoreGraphics calls. Pixels are converted to sRGB. Verified:
+  legacy CoreGraphics calls. Pixels are converted to sRGB; Retina
+  displays capture at full panel resolution. Verified:
   cross-compiles (amd64 + arm64) and vets clean; end-to-end capture and
   the permission flow verified on a real 4-display Mac (2026-12-01,
-  pure-Go build; earlier helper-based build verified 2026-11-30).
+  pure-Go build, incl. Retina 2x pixel sizes; earlier helper-based
+  build verified 2026-11-30).
 
 Coordinates are virtual-desktop pixels (top-left origin, Y down). The
 mouse cursor is not included. On Windows, declare Per-Monitor DPI
