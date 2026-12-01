@@ -19,7 +19,8 @@ func captureMygoDisplay(d mygo.Display) (*image.RGBA, error) {
 }
 
 // On macOS, Window.NativeHandle is an NSWindow*; its windowNumber is
-// the CGWindowID.
+// the CGWindowID. The lookup touches a UI object, so it runs on the
+// main thread; the capture itself stays on the caller's goroutine.
 func captureMygoWindow(w *mygo.Window) (*image.RGBA, error) {
 	if w == nil {
 		return nil, fmt.Errorf("screenshot: nil window")
@@ -28,7 +29,10 @@ func captureMygoWindow(w *mygo.Window) (*image.RGBA, error) {
 	if handle == 0 {
 		return nil, fmt.Errorf("screenshot: window has no native handle")
 	}
-	id := objc.Send[uintptr](objc.ID(handle), sel("windowNumber"))
+	var id uintptr
+	mygo.RunOnMain(func() {
+		id = objc.Send[uintptr](objc.ID(handle), sel("windowNumber"))
+	})
 	if id == 0 {
 		return nil, fmt.Errorf("screenshot: window has no window number")
 	}

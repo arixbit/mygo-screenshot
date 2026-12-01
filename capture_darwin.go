@@ -59,6 +59,11 @@ type darwinAPI struct {
 	displayPixelsWide    func(id uint32) uintptr
 	displayPixelsHigh    func(id uint32) uintptr
 
+	displayCopyDisplayMode    func(id uint32) uintptr
+	displayModeGetPixelWidth  func(mode uintptr) uintptr
+	displayModeGetPixelHeight func(mode uintptr) uintptr
+	displayModeRelease        func(mode uintptr)
+
 	displayCreateImage    func(id uint32) uintptr // may be nil
 	windowListCreateImage func(rect cgRect, option, windowID, imageOption uint32) uintptr
 
@@ -129,6 +134,10 @@ func loadDarwinOnce() (*darwinAPI, error) {
 	purego.RegisterLibFunc(&a.displayBounds, libCG, "CGDisplayBounds")
 	purego.RegisterLibFunc(&a.displayPixelsWide, libCG, "CGDisplayPixelsWide")
 	purego.RegisterLibFunc(&a.displayPixelsHigh, libCG, "CGDisplayPixelsHigh")
+	purego.RegisterLibFunc(&a.displayCopyDisplayMode, libCG, "CGDisplayCopyDisplayMode")
+	purego.RegisterLibFunc(&a.displayModeGetPixelWidth, libCG, "CGDisplayModeGetPixelWidth")
+	purego.RegisterLibFunc(&a.displayModeGetPixelHeight, libCG, "CGDisplayModeGetPixelHeight")
+	purego.RegisterLibFunc(&a.displayModeRelease, libCG, "CGDisplayModeRelease")
 	purego.RegisterLibFunc(&a.imageGetWidth, libCG, "CGImageGetWidth")
 	purego.RegisterLibFunc(&a.imageGetHeight, libCG, "CGImageGetHeight")
 	purego.RegisterLibFunc(&a.colorSpaceCreateWithName, libCG, "CGColorSpaceCreateWithName")
@@ -214,6 +223,22 @@ func displayIDs() ([]uint32, error) {
 	return ids[:count], nil
 }
 
+// displayPixelSize returns the display's size in physical pixels.
+// CGDisplayPixelsWide/High return the mode size in points, not panel
+// pixels, so Retina displays would report half resolution; the display
+// mode's pixel size is the true one.
+func (a *darwinAPI) displayPixelSize(id uint32) (int, int) {
+	if mode := a.displayCopyDisplayMode(id); mode != 0 {
+		w := int(a.displayModeGetPixelWidth(mode))
+		h := int(a.displayModeGetPixelHeight(mode))
+		a.displayModeRelease(mode)
+		if w > 0 && h > 0 {
+			return w, h
+		}
+	}
+	return int(a.displayPixelsWide(id)), int(a.displayPixelsHigh(id))
+}
+
 func displays() ([]displayInfo, error) {
 	a, err := loadDarwin()
 	if err != nil {
@@ -226,10 +251,11 @@ func displays() ([]displayInfo, error) {
 	out := make([]displayInfo, 0, len(ids))
 	for _, id := range ids {
 		b := a.displayBounds(id)
+		pw, ph := a.displayPixelSize(id)
 		out = append(out, displayInfo{
 			OriginX: int(b.Origin.X), OriginY: int(b.Origin.Y),
 			PointsW: int(b.Size.Width), PointsH: int(b.Size.Height),
-			PixelsW: int(a.displayPixelsWide(id)), PixelsH: int(a.displayPixelsHigh(id)),
+			PixelsW: pw, PixelsH: ph,
 		})
 	}
 	return out, nil
@@ -471,7 +497,8 @@ func (a *darwinAPI) sckCaptureDisplay(id uint32) (uintptr, error) {
 		filter := objc.Send[objc.ID](objc.ID(objc.GetClass("SCContentFilter")), sel("alloc"))
 		filter = objc.Send[objc.ID](filter, sel("initWithDisplay:excludingWindows:"), d, empty)
 		defer objc.Send[objc.ID](filter, sel("release"))
-		return a.sckCapture(filter, int(a.displayPixelsWide(id)), int(a.displayPixelsHigh(id)))
+		pw, ph := a.displayPixelSize(id)
+		return a.sckCapture(filter, pw, ph)
 	}
 	return 0, fmt.Errorf("screenshot: display %d not in shareable content", id)
 }

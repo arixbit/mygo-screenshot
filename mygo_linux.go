@@ -30,7 +30,8 @@ func captureMygoDisplay(d mygo.Display) (*image.RGBA, error) {
 
 // On Linux, Window.NativeHandle is a GtkWindow*. Its X11 window id comes
 // from gdk_x11_window_get_xid on the widget's GdkWindow. Not available
-// on Wayland.
+// on Wayland. GTK is not thread-safe, so the id lookup runs on the main
+// thread; the capture itself stays on the caller's goroutine.
 func captureMygoWindow(w *mygo.Window) (*image.RGBA, error) {
 	if w == nil {
 		return nil, fmt.Errorf("screenshot: nil window")
@@ -46,13 +47,14 @@ func captureMygoWindow(w *mygo.Window) (*image.RGBA, error) {
 	if err != nil {
 		return nil, err
 	}
-	gdkWin := gtk.widgetGetWindow(handle)
-	if gdkWin == 0 {
-		return nil, fmt.Errorf("screenshot: window is not realized yet")
-	}
-	xid := gtk.x11WindowGetXID(gdkWin)
+	var xid uintptr
+	mygo.RunOnMain(func() {
+		if gdkWin := gtk.widgetGetWindow(handle); gdkWin != 0 {
+			xid = gtk.x11WindowGetXID(gdkWin)
+		}
+	})
 	if xid == 0 {
-		return nil, fmt.Errorf("screenshot: window has no X11 id")
+		return nil, fmt.Errorf("screenshot: window is not realized yet or has no X11 id")
 	}
 	return captureWindow(xid)
 }
